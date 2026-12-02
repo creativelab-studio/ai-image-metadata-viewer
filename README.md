@@ -1,6 +1,6 @@
 # AI Image Metadata Viewer
 
-A lightweight desktop viewer for metadata embedded in AI-generated images  
+A fast, lightweight desktop image viewer and metadata inspector for AI-generated images  
 (Stable Diffusion / ComfyUI / Automatic1111).
 
 Runs fully offline. No telemetry. No internet connection required.
@@ -11,15 +11,19 @@ Runs fully offline. No telemetry. No internet connection required.
 
 ## Screenshots
 
-### Grid browsing
+### Grid browsing with real-time metadata search & filters
 
 ![Grid View](screenshots/grid-view.png)
 
-### Metadata viewer
+### Distraction-free image viewer
+
+![Image Detail View](screenshots/main-panel.png)
+
+### Collapsible metadata inspector
 
 ![Metadata Panel](screenshots/metadata-panel.png)
 
-### Drag & drop interface
+### Drag & drop start view with Recent Folders
 
 ![Drop Interface](screenshots/drop-view.png)
 
@@ -27,53 +31,42 @@ Runs fully offline. No telemetry. No internet connection required.
 
 ## Download
 
-Prebuilt Windows executable is available on the [Releases](https://github.com/sinanli1994/ai-image-metadata-viewer/releases) page.
+Prebuilt Windows executable is available on the [Releases](https://github.com/creativelab-studio/ai-image-metadata-viewer/releases) page.
 
 ---
 
 ## Features
 
-- View embedded metadata from AI-generated images
-- Supports Stable Diffusion, ComfyUI, and Automatic1111 images
-- Grid thumbnail browsing
-- Folder browsing support
-- Folder refresh support
-- Drag & drop images or folders
-- GIF and WebP image support
+### Viewing & Browsing
+- Designed to work as a fast daily desktop image viewer as well as an AI metadata inspector
+- Distraction-free image detail view with metadata collapsed by default (toggle anytime via the floating `i` button or `I` shortcut)
+- Bottom status & zoom bar displaying image format, resolution, file size, Fit-to-Window, and smooth `100%–800%` zoom slider
+- High-DPI grid thumbnail browsing with automatic dynamic resolution scaling, memory/disk caching, and automatic stale-cache cleanup
+- Fast single-image CLI launch (opens immediately in detail view while indexing the surrounding folder in the background)
+- Fullscreen slideshow mode with configurable intervals and antialiased floating playback controls
 - Animated GIF and animated WebP playback in the detail view
-- Centered drag-and-drop start view with quick open actions
-- Floating action menu for sort and refresh
-- Sorting options: Name / Creation Time
-- Keyboard navigation (Arrow keys / Enter / Delete)
-- Safe delete (moves images to system Recycle Bin)
-- Custom delete confirmation dialog with default confirm action and optional "Don't ask again"
-- Thumbnail loading status feedback
-- Faster thumbnail loading with memory and disk caching
-- Automatic thumbnail cache cleanup for deleted or replaced images
-- Card-based metadata detail panel
-- Structured summary for filename, resolution, and current image position
-- Dedicated sections for Model, LoRA, Positive, Negative, and Parameters
-- Improved parameter readability with structured key-value display
+- Centered drag-and-drop start view with quick open actions and **Recent Folders** history
+- Floating sort (`Name` / `Creation Time`) and folder refresh controls
+- Keyboard navigation (`Arrow keys` / `Enter` / `I` / `Esc` / `Delete`)
+- Safe delete (moves images to system Recycle Bin) with themed confirmation dialog and optional "Don't ask again"
 
-### Interface
+### AI Metadata Inspection & Tools
+- View embedded metadata from Stable Diffusion, ComfyUI, and Automatic1111 images (PNG, WebP EXIF, JPEG)
+- Real-time metadata search across folders plus structured field filtering (Model, LoRA, Sampler, Positive/Negative prompts, and more)
+- Card-based metadata panel with dedicated sections for Model, LoRA, Positive, Negative, and Parameters, plus one-click prompt copy
+- **Export Clean Image**: strip embedded AI metadata / EXIF data cleanly when sharing images
 
-- Clean distraction-free UI
-- Multi-language interface
+### Interface & Privacy
+- Modern frameless Windows 11 top bar with native window snap, resize, rounded corners, and hover-to-expand vector toolbar buttons
+- Refined Dark and Light themes with crisp HiDPI vector icons throughout
+- Multi-language interface:
   - English
   - Simplified Chinese
   - Traditional Chinese
   - Japanese
   - Korean
-- Remembers language and theme settings
-- Refined light and dark themes
-- Improved startup window sizing and centered launch
-- Improved empty-state and detail viewing experience
-
-### Privacy
-
-- Fully offline
-- No telemetry
-- No internet connection required
+- Remembers language, theme, sort preference, and recent folders across sessions
+- Fully offline, zero telemetry, no internet connection required
 
 ---
 
@@ -91,7 +84,7 @@ Dependencies:
 
 - PyQt6
 - Pillow
-- send2trash
+- Send2Trash
 
 ---
 
@@ -103,6 +96,12 @@ Run the application:
 python main.py
 ```
 
+You can also pass an image or folder path directly:
+
+```bash
+python main.py path/to/image.png
+```
+
 ---
 
 ## Build Executable (Optional)
@@ -110,12 +109,35 @@ python main.py
 To create a standalone Windows executable:
 
 ```bash
-pyinstaller --noconsole --onefile --icon=app.ico --add-data "app.ico;." --version-file=version.txt --name=AI_ImageViewer_Basic main.py
+pyinstaller --noconsole --onefile --icon=app.ico --add-data "app.ico;." --version-file=version.txt --name=AI_ImageViewer main.py
 ```
 
 ---
 
 ## Version
+
+### v2.0.0
+
+Major architecture and UI overhaul unifying the viewer into a modern daily image viewer and AI metadata workspace.
+
+New:
+- Modern frameless Windows 11 titlebar with native Aero Snap, edge resize, rounded corners, and hover-to-expand vector toolbar buttons
+- Distraction-free default detail view with a collapsible metadata side panel (floating `i` toggle button, `I` shortcut, and `Esc` to collapse)
+- Windows-Photos-style bottom status & zoom bar (format, resolution, file size, Fit button, zoom percentage, and `100%–800%` slider)
+- Real-time metadata search bar and structured filter menu across the loaded folder
+- Fullscreen slideshow mode with configurable playback intervals and antialiased floating controls
+- Clean image export dialog to strip embedded AI metadata before sharing
+- Recent Folders quick-access section on the start screen
+- Fast CLI single-image opening with asynchronous background folder thumbnail & metadata loading
+- Modularized codebase (`app/core`, `app/services`, `app/ui`, `app/utils`) with automatic settings migration from previous versions
+
+Improvements:
+- Dynamic HiDPI thumbnail rendering for crisp previews on 150%–250%+ displays
+- Replaced raster/glyph UI controls with native DPI-aware vector drawing for crisp edges at any display scale
+- Simplified the metadata drawer header and improved visual hierarchy in both Dark and Light themes
+- Updated all 5 UI languages (`EN`, `ZH-CN`, `ZH-TW`, `JA`, `KO`) for every new feature
+
+---
 
 ### v1.2.3
 
