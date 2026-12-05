@@ -1,8 +1,9 @@
 # AI Image Metadata Viewer
 
-A fast, lightweight Windows image viewer and offline metadata inspector for everyday photos and AI-generated images (Stable Diffusion, ComfyUI, Automatic1111).
+Looking for a faster, cleaner image viewer for Windows?  
+Open everyday photos (including WebP, HEIC, AVIF, and TIFF) in an instant, browse smoothly without bloat, and inspect embedded AI metadata from Stable Diffusion, ComfyUI, and Automatic1111 whenever you need it.
 
-Fully offline. Zero telemetry. No internet connection required.
+100% offline. Zero telemetry. Just your images.
 
 ![AI Image Metadata Viewer](screenshots/hero-banner.png)
 
