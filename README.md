@@ -1,8 +1,8 @@
 # AI Image Metadata Viewer
 
-A fast, lightweight Windows desktop image viewer and offline metadata inspector for both everyday photos (EXIF / HEIC / AVIF / TIFF / JPEG / PNG / WebP) and AI-generated images (Stable Diffusion / ComfyUI / Automatic1111).
+A fast, lightweight Windows image viewer and offline metadata inspector for everyday photos and AI-generated images (Stable Diffusion, ComfyUI, Automatic1111).
 
-Runs fully offline. No telemetry. No internet connection required.
+Fully offline. Zero telemetry. No internet connection required.
 
 ![AI Image Metadata Viewer](screenshots/hero-banner.png)
 
@@ -32,80 +32,59 @@ Runs fully offline. No telemetry. No internet connection required.
 
 Prebuilt Windows packages are available on the [Releases](https://github.com/creativelab-studio/ai-image-metadata-viewer/releases) page:
 
-- **Windows Installer (`AI_ImageViewer_v2.1.0_Setup.exe`, Recommended)**: Fast-startup installation with automatic Windows Default Apps registration (`.png`, `.jpg`, `.webp`, `.heic`, `.heif`, `.avif`, `.tif`, `.tiff`, `.gif`, `.bmp`, and more) and clean uninstaller.
-- **Portable Executable (`AI_ImageViewer_v2.1.0_Portable.exe`)**: Single-file standalone executable with no installation required.
+- **Windows Installer (Recommended)** — Fast-startup setup with automatic Windows Default Apps registration and clean uninstaller.
+- **Portable Executable** — Single-file standalone `.exe` with no installation required.
 
 ---
 
 ## Features
 
-### Viewing & Daily Image Workflow
-- Fast daily desktop image viewer with instant single-image launch (defers grid thumbnail generation and full-folder metadata indexing until you switch to Grid view)
-- In-memory neighbor prefetcher (`next`, `previous`, `next+1`) with a RAM LRU cache for smooth, lag-free browsing across high-resolution photos
-- Broad format support (**22 extensions**): `PNG`, `JPG/JPEG/JFIF`, `WebP`, `HEIC/HEIF/HIF` (Apple photos), `AVIF`, `TIFF/TIF`, `GIF`, `BMP`, `ICO`, `TGA`, `DDS`, `QOI`, `JP2/J2K` (JPEG 2000), `PPM/PGM/PBM`
-- Automatic EXIF orientation handling across detail view, thumbnails, slideshow, and clean export
-- Distraction-free image detail view with metadata collapsed by default (configurable in Settings; toggle anytime via the floating `i` button or `I` shortcut)
-- Bottom status & zoom bar displaying image format, resolution, file size, 90° Rotate Left/Right controls, Fit-to-Window, and smooth `100%–800%` zoom slider
-- **Smart Rotate & Save-on-Leave**: rotate with `R` / `Shift+R` or bottom bar buttons; changes save automatically in the background when switching images or closing the app (if net rotation is non-zero), preserving original Windows timestamps (`CreationTime` / `LastWriteTime`), EXIF/AI metadata, and original JPEG quantization tables without file bloat. HEIC/AVIF and animated images rotate safely in preview-only mode without modifying the file on disk
-- Quick actions via context menu and shortcuts: **Copy Image** (`Ctrl+C`), **Copy File Path** (`Ctrl+Shift+C`), **Reveal in File Explorer**, and **Export Clean Image**
-- High-DPI grid thumbnail browsing with WebP disk caching (~10× smaller than PNG), configurable disk cache cap (`Off / 256 MB / 512 MB / 1 GB`), and automatic stale-cache cleanup
-- Fullscreen slideshow mode with configurable intervals and antialiased floating playback controls
-- Animated GIF and animated WebP playback in the detail view
-- Centered drag-and-drop start view with quick open actions and **Recent Folders** history
-- Floating sort (`Name` / `Creation Time`) and folder refresh controls
-- Keyboard navigation (`Arrow keys` / `Enter` / `R` / `Shift+R` / `Ctrl+C` / `Ctrl+Shift+C` / `I` / `Esc` / `Delete`)
-- Safe delete (moves images to system Recycle Bin) with themed confirmation dialog and optional "Don't ask again"
+### Viewing & Daily Workflow
+- **Instant Single-Image Launch** — Opens photos immediately in detail view and defers grid thumbnail generation until you switch to Grid view.
+- **Smooth Sequential Browsing** — Prefetches adjacent images in memory (RAM LRU cache) for lag-free navigation across high-resolution photos.
+- **Broad Format Support** — Supports 22 image formats including PNG, JPG/JPEG/JFIF, WebP, Apple HEIC/HEIF/HIF, AVIF, TIFF, GIF, BMP, ICO, TGA, DDS, QOI, JPEG 2000, and PPM/PGM/PBM, plus animated GIF/WebP playback.
+- **Smart 90° Rotation** — Rotates instantly in view (`R` / `Shift+R`) and saves automatically in the background when leaving the image or closing the app, preserving timestamps, EXIF/AI metadata, and JPEG quality. HEIC/AVIF and animated images rotate safely in preview-only mode.
+- **Quick Actions & Navigation** — Bottom status and zoom bar (`100%–800%`), fullscreen slideshow, Copy Image (`Ctrl+C`), Copy Path (`Ctrl+Shift+C`), Reveal in Explorer, and safe Recycle Bin delete.
+- **HiDPI Grid & WebP Cache** — Dynamic high-DPI thumbnails with compact WebP disk caching, configurable cache limit (`Off / 256 MB / 512 MB / 1 GB`), sorting, and Recent Folders history.
 
-### AI Metadata & Camera EXIF Inspection
-- View embedded AI generation metadata from Stable Diffusion, ComfyUI, and Automatic1111 images (PNG, WebP EXIF, JPEG)
-- Automatic **Camera** and **Shooting Info (EXIF)** cards for regular camera/phone photos (Camera model, Lens, Software, Focal Length with 35mm equivalent, Aperture, Shutter Speed, ISO, Exposure Bias, White Balance, Flash, and Date Taken)
-- Real-time metadata search across folders plus structured field filtering (Model, LoRA, Sampler, Positive/Negative prompts, Camera/EXIF, and more)
-- Card-based metadata panel with dedicated sections for Model, LoRA, Positive, Negative, Parameters, and Camera EXIF, plus one-click prompt copy
-- **Export Clean Image**: strip embedded AI metadata / EXIF data cleanly when sharing images
+### Metadata & Export
+- **AI Generation Metadata** — Reads embedded metadata from Stable Diffusion, ComfyUI, and Automatic1111 images (PNG, WebP EXIF, JPEG) in a clean collapsible side panel with one-click prompt copy.
+- **Camera EXIF Panel** — Displays camera, lens, software, focal length (with 35mm eq.), aperture, shutter speed, ISO, white balance, flash, and capture date for regular photos.
+- **Automatic EXIF Orientation** — Applies camera orientation tags consistently across detail view, thumbnails, slideshow, and export.
+- **Real-Time Search & Filters** — Instant folder search and field filtering across prompts, models, LoRAs, samplers, and EXIF info.
+- **Export Clean Image** — Strips embedded AI metadata and EXIF data cleanly before sharing.
 
-### Settings, Interface & Privacy
-- Lightweight themed **Settings** dialog: mouse wheel action (Zoom vs. Navigate), slideshow interval, default metadata panel state, delete confirmation toggle, configurable WebP disk cache limit with live stats & one-click clear, and Windows Default Apps shortcut
-- Modern frameless Windows 11 top bar with native window snap, resize, rounded corners, and hover-to-expand vector toolbar buttons
-- Refined Dark and Light themes with crisp HiDPI vector icons throughout
-- Multi-language interface:
-  - English
-  - Simplified Chinese
-  - Traditional Chinese
-  - Japanese
-  - Korean
-- Remembers language, theme, preferences, sort order, and recent folders across sessions
-- Fully offline, zero telemetry, no internet connection required
+### Interface & Settings
+- **Windows 11 Frameless UI** — Native Aero Snap, edge resize, rounded corners, hover-to-expand toolbar controls, and crisp HiDPI vector icons in Dark and Light themes.
+- **Lightweight Settings Dialog** — Configure mouse wheel mode (Zoom or Navigate), slideshow interval, default metadata panel state, delete confirmation, disk cache cap, and Windows Default Apps.
+- **Multi-Language Support** — English, Simplified Chinese, Traditional Chinese, Japanese, and Korean.
+- **Private & Offline** — Remembers your preferences locally with zero telemetry or network requests.
 
 ---
 
 ## Installation (Source)
 
-Requires Python 3.10+
-
-Clone the repository and install dependencies:
+Requires Python 3.10+.
 
 ```bash
 pip install -r requirements.txt
 ```
 
 Dependencies:
-
-- PyQt6
-- Pillow
-- pillow-heif
-- Send2Trash
+- `PyQt6`
+- `Pillow`
+- `pillow-heif`
+- `Send2Trash`
 
 ---
 
 ## Usage
 
-Run the application:
-
 ```bash
 python main.py
 ```
 
-You can also pass an image or folder path directly:
+Open a specific image or folder directly:
 
 ```bash
 python main.py path/to/image.png
@@ -113,9 +92,9 @@ python main.py path/to/image.png
 
 ---
 
-## Build Executable & Installer (Optional)
+## Build Packages (Optional)
 
-To build both the fast-startup Windows installer (requires Inno Setup 6) and the standalone portable executable into `release/`:
+Build both the Windows installer (requires Inno Setup 6) and portable executable into `release/`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\installer\build_release.ps1 -Version "2.1.0"
@@ -133,22 +112,22 @@ pyinstaller --noconsole --onefile --icon=app.ico --add-data "app.ico;." --collec
 
 ### v2.1.0
 
-Major daily image viewer upgrade: broad photo format support, Camera EXIF inspection, save-on-leave rotation, Settings dialog, Windows installer, and modern viewer loading/caching architecture.
+Daily image viewer upgrade adding broad photo format support, Camera EXIF inspection, save-on-leave rotation, Settings, a Windows installer, and a faster loading/caching architecture.
 
 New:
-- **Broad 22-Format Support**: added Apple `HEIC/HEIF/HIF` (via `pillow-heif`), `AVIF`, `TIFF/TIF`, `JFIF`, `ICO`, `TGA`, `DDS`, `QOI`, `JPEG 2000`, and `PPM/PGM/PBM`
-- **Camera EXIF Panel**: displays `Camera` (Make/Model, Lens, Software) and `Shooting Info (EXIF)` (Focal Length with 35mm eq., Aperture, Shutter Speed, ISO, Exposure Bias, White Balance, Flash, Date Taken) for regular photos
-- **Daily Viewer Actions**: Copy Image (`Ctrl+C`), Copy File Path (`Ctrl+Shift+C`), Reveal in File Explorer, and 90° Rotate Left/Right (`R` / `Shift+R` and bottom bar buttons)
-- **Smart Rotate & Save-on-Leave**: rotates instantaneously in view and automatically persists to disk in the background only when switching images or closing the app (if net rotation is non-zero), preserving original Windows timestamps, EXIF/AI metadata, and original JPEG quantization tables without file bloat. HEIC/AVIF and animated images rotate safely in preview-only mode
-- **Themed Settings Dialog**: mouse wheel mode (Zoom vs. Navigate), slideshow interval, default metadata panel visibility, delete confirmation toggle, configurable WebP disk cache cap (`Off / 256 MB / 512 MB / 1 GB`) with live cache stats & clear action, and Windows Default Apps shortcut
-- **Windows Installer (`Setup.exe`) + Portable (`Portable.exe`)**: fast-startup Inno Setup 6 Windows 11 installer with automatic file association registration in Windows Default Apps alongside the standalone portable executable
+- Added support for 22 image formats, including Apple HEIC/HEIF/HIF, AVIF, TIFF, JFIF, ICO, TGA, DDS, QOI, JPEG 2000, and PPM/PGM/PBM
+- Added Camera and Shooting Info (EXIF) cards for regular camera and phone photos
+- Added Copy Image (`Ctrl+C`), Copy File Path (`Ctrl+Shift+C`), Reveal in File Explorer, and 90° Rotate Left/Right (`R` / `Shift+R` and bottom bar buttons)
+- Added smart save-on-leave rotation that persists changes in the background when switching images or closing the app while preserving original timestamps, EXIF/AI metadata, and JPEG quantization tables (HEIC/AVIF and animated images remain preview-only)
+- Added a themed Settings dialog for mouse wheel behavior, slideshow interval, default metadata panel state, delete confirmation, WebP disk cache limit and cleanup, and Windows Default Apps
+- Added a fast-startup Windows 11 installer (`Setup.exe`) with automatic Default Apps registration alongside the portable executable (`Portable.exe`)
 
 Improvements:
-- **Instant Single-Image Launch**: defers grid thumbnail generation and full-folder metadata indexing until entering Grid view, eliminating unnecessary disk writes when browsing photos across folders
-- **In-Memory Neighbor Prefetching**: background-decodes adjacent images (`next`, `previous`, `next+1`) into a 6-item RAM LRU cache for instant sequential browsing
-- **WebP Grid Thumbnail Cache**: switched disk thumbnails from PNG to WebP (~10× smaller on disk) with configurable size limits
-- **Automatic EXIF Auto-Orientation**: respects camera EXIF orientation tags consistently across detail view, thumbnails, slideshow, and clean export
-- Updated all 5 UI languages (`EN`, `ZH-CN`, `ZH-TW`, `JA`, `KO`) for all new features and settings
+- Deferred grid thumbnail generation and full-folder metadata indexing on single-image launch for faster opening and zero unnecessary disk writes
+- Added an in-memory neighbor prefetcher (RAM LRU cache) for smoother sequential browsing
+- Switched grid disk thumbnails from PNG to WebP (~10× smaller on disk) with configurable size caps
+- Applied automatic EXIF orientation consistently across detail view, thumbnails, slideshow, and clean export
+- Updated all 5 UI languages (`EN`, `ZH-CN`, `ZH-TW`, `JA`, `KO`)
 
 ---
 
