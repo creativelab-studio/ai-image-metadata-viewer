@@ -11,9 +11,9 @@ Open everyday photos (including WebP, HEIC, AVIF, and TIFF) in an instant, brows
 
 ## Screenshots
 
-### Grid browsing with real-time metadata search & filters
+### Drag & drop start view with Recent Folders
 
-![Grid View](screenshots/grid-view.png)
+![Drop Interface](screenshots/drop-view.png)
 
 ### Distraction-free image viewer
 
@@ -23,9 +23,9 @@ Open everyday photos (including WebP, HEIC, AVIF, and TIFF) in an instant, brows
 
 ![Metadata Panel](screenshots/metadata-panel.png)
 
-### Drag & drop start view with Recent Folders
+### Grid browsing with real-time metadata search & filters
 
-![Drop Interface](screenshots/drop-view.png)
+![Grid View](screenshots/grid-view.png)
 
 ---
 
