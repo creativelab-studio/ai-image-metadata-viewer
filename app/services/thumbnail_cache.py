@@ -30,6 +30,65 @@ class ThumbnailCacheMixin:
         except Exception:
             return None
 
+    def get_thumbnail_cache_stats(self):
+        cache_dir = getattr(self, "_thumbnail_cache_dir", None)
+        if not cache_dir or not os.path.isdir(cache_dir):
+            return 0, 0
+        count = 0
+        total_bytes = 0
+        try:
+            with os.scandir(cache_dir) as it:
+                for entry in it:
+                    if entry.is_file() and entry.name.lower().endswith((".webp", ".png")):
+                        count += 1
+                        try:
+                            total_bytes += entry.stat().st_size
+                        except OSError:
+                            pass
+        except OSError:
+            pass
+        return count, total_bytes
+
+    def clear_all_thumbnail_cache(self):
+        removed = 0
+        freed = 0
+        if hasattr(self, "_thumbnail_memory_cache"):
+            self._thumbnail_memory_cache.clear()
+        self._thumbnail_memory_bytes = 0
+        if hasattr(self, "_thumbnail_cache_index"):
+            self._thumbnail_cache_index.clear()
+        if hasattr(self, "_thumbnail_cache_path_map"):
+            self._thumbnail_cache_path_map.clear()
+        if hasattr(self, "_thumbnail_cache_folder_map"):
+            self._thumbnail_cache_folder_map.clear()
+        if hasattr(self, "_thumbnail_cache_removed_keys"):
+            self._thumbnail_cache_removed_keys.clear()
+        self._thumbnail_cache_index_dirty = False
+
+        cache_dir = getattr(self, "_thumbnail_cache_dir", None)
+        if cache_dir and os.path.isdir(cache_dir):
+            try:
+                with os.scandir(cache_dir) as it:
+                    for entry in it:
+                        if not entry.is_file():
+                            continue
+                        low = entry.name.lower()
+                        if low.endswith((".webp", ".png")) or low in ("index.json", "index.json.lock"):
+                            try:
+                                size = entry.stat().st_size
+                            except OSError:
+                                size = 0
+                            try:
+                                os.remove(entry.path)
+                                if low.endswith((".webp", ".png")):
+                                    removed += 1
+                                    freed += size
+                            except OSError:
+                                pass
+            except OSError:
+                pass
+        return removed, freed
+
     def load_thumbnail_cache_index(self):
         self._thumbnail_cache_index = {}
         self._thumbnail_cache_path_map = {}
@@ -197,8 +256,9 @@ class ThumbnailCacheMixin:
             return
 
         valid_entries = self._thumbnail_cleanup_valid_entries
-        if self._thumbnail_cleanup_total_size > THUMBNAIL_DISK_MAX_BYTES:
-            overflow = self._thumbnail_cleanup_total_size - THUMBNAIL_DISK_MAX_BYTES
+        max_disk_bytes = getattr(self, "_thumbnail_disk_max_bytes", THUMBNAIL_DISK_MAX_BYTES)
+        if self._thumbnail_cleanup_total_size > max_disk_bytes:
+            overflow = self._thumbnail_cleanup_total_size - max_disk_bytes
             ordered = sorted(valid_entries.items(), key=lambda kv: kv[1].get('atime', 0))
             for cache_key, entry in ordered:
                 cache_file = self._thumbnail_cache_file(cache_key)
@@ -253,7 +313,7 @@ class ThumbnailCacheMixin:
     def _thumbnail_cache_file(self, cache_key):
         if not self._thumbnail_disk_cache_enabled or not cache_key:
             return None
-        return os.path.join(self._thumbnail_cache_dir, f'{cache_key}.png')
+        return os.path.join(self._thumbnail_cache_dir, f'{cache_key}.webp')
 
     def _touch_thumbnail_cache_entry(self, cache_key):
         entry = self._thumbnail_cache_index.get(cache_key)

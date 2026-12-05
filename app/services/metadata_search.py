@@ -77,6 +77,7 @@ class MetadataSearchIndex:
         parts = [filename, positive]
         parts.extend(models)
         parts.extend(loras)
+        parts.extend(_as_list(metadata.get("exif_camera")))
         record = MetadataSearchRecord(
             path=path,
             filename=filename,

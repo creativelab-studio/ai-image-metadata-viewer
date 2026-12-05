@@ -8,6 +8,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from app.ui.main_window import MainWindow
+from app.utils.image_utils import register_extra_image_formats
 
 
 def exception_hook(exctype, value, tb):
@@ -38,6 +39,7 @@ def resource_path(relative_path: str) -> str:
 def main():
     sys.excepthook = exception_hook
     qInstallMessageHandler(qt_message_handler)
+    register_extra_image_formats()
 
     if sys.platform.startswith("win"):
         try:

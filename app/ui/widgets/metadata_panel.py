@@ -686,6 +686,8 @@ class MetadataPanel(QWidget):
         self.positive_card = PromptCard("", "", copy_callback, "prompt_view_positive", parent=self)
         self.negative_card = PromptCard("", "", copy_callback, "prompt_view_negative", parent=self)
         self.parameters_card = ParametersCard("", parent=self)
+        self.exif_camera_card = TextListCard(parent=self)
+        self.exif_params_card = ParametersCard("", parent=self)
         self.empty_card = MessageCard("", parent=self)
 
         for card in (
@@ -694,6 +696,8 @@ class MetadataPanel(QWidget):
             self.model_card,
             self.lora_card,
             self.parameters_card,
+            self.exif_camera_card,
+            self.exif_params_card,
             self.empty_card,
         ):
             self.layout.addWidget(card)
@@ -707,6 +711,7 @@ class MetadataPanel(QWidget):
         self.lora_card.set_highlight_query(query)
         self.positive_card.set_highlight_query(query)
         self.negative_card.set_highlight_query("")
+        self.exif_camera_card.set_highlight_query(query)
 
     def retranslate(self, translator):
         self._tr = translator
@@ -725,13 +730,24 @@ class MetadataPanel(QWidget):
         self.positive_card.set_title(positive_title)
         self.negative_card.set_title(self._tr('negative'))
         self.parameters_card.set_title(parameters_title)
+        self.exif_camera_card.set_title(self._tr('exif_camera'))
+        self.exif_params_card.set_title(self._tr('exif_params'))
         self.empty_card.set_title(self._tr('file_info'))
         self.positive_card.set_action_text(self._tr('copy_btn'))
         self.negative_card.set_action_text(self._tr('copy_btn'))
 
     def clear_metadata(self):
         self.summary_card.clear_summary()
-        for card in (self.model_card, self.lora_card, self.positive_card, self.negative_card, self.parameters_card, self.empty_card):
+        for card in (
+            self.model_card,
+            self.lora_card,
+            self.positive_card,
+            self.negative_card,
+            self.parameters_card,
+            self.exif_camera_card,
+            self.exif_params_card,
+            self.empty_card,
+        ):
             card.hide()
             if isinstance(card, (TextListCard, LoraCard)):
                 card.clear_body()
@@ -755,6 +771,8 @@ class MetadataPanel(QWidget):
         positive = data.get('positive', '')
         negative = data.get('negative', '')
         parameters = data.get('parameters', [])
+        exif_camera = data.get('exif_camera', [])
+        exif_params = data.get('exif_params', [])
         empty_message = data.get('empty_message', '')
 
         self.model_card.setVisible(bool(models))
@@ -775,7 +793,15 @@ class MetadataPanel(QWidget):
         if parameters:
             self.parameters_card.set_pairs(parameters)
 
-        has_metadata = any((models, loras, positive, negative, parameters))
+        self.exif_camera_card.setVisible(bool(exif_camera))
+        if exif_camera:
+            self.exif_camera_card.set_lines(exif_camera)
+
+        self.exif_params_card.setVisible(bool(exif_params))
+        if exif_params:
+            self.exif_params_card.set_pairs(exif_params)
+
+        has_metadata = any((models, loras, positive, negative, parameters, exif_camera, exif_params))
         self.empty_card.setVisible(not has_metadata and bool(empty_message))
         if not has_metadata:
             self.empty_card.set_message(empty_message)

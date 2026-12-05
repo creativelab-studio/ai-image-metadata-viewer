@@ -1,11 +1,17 @@
-VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp')
+VALID_EXTENSIONS = (
+    '.png', '.jpg', '.jpeg', '.jfif', '.webp', '.gif', '.bmp',
+    '.heic', '.heif', '.hif', '.avif',
+    '.tif', '.tiff', '.ico', '.tga', '.dds', '.qoi',
+    '.jp2', '.j2k', '.ppm', '.pgm', '.pbm',
+)
+IMAGE_FILE_DIALOG_FILTER = "Images (" + " ".join(f"*{ext}" for ext in VALID_EXTENSIONS) + ")"
 
 THUMBNAIL_ICON_SIZE = 220
 THUMBNAIL_RENDER_SIZE = (240, 240)
 THUMBNAIL_MEMORY_TARGET_BYTES = 180 * 1024 * 1024
 THUMBNAIL_MEMORY_MAX_BYTES = 260 * 1024 * 1024
-THUMBNAIL_DISK_MAX_BYTES = 2 * 1024 * 1024 * 1024
-THUMBNAIL_DISK_MAX_AGE_SECONDS = 60 * 24 * 3600
+THUMBNAIL_DISK_MAX_BYTES = 512 * 1024 * 1024
+THUMBNAIL_DISK_MAX_AGE_SECONDS = 30 * 24 * 3600
 THUMBNAIL_BATCH_SIZE = 48
 THUMBNAIL_FLUSH_INTERVAL_MS = 16
 THUMBNAIL_CLEANUP_BATCH_SIZE = 32

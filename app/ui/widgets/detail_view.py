@@ -329,6 +329,14 @@ def _make_status_icon(kind: str, color: str, size: int = 16, dpr: float = 2.0) -
         painter.drawLine(QPointF(9.8, 9.8), QPointF(13.4, 13.4))
         painter.drawLine(QPointF(4.8, 6.9), QPointF(9.0, 6.9))
         painter.drawLine(QPointF(6.9, 4.8), QPointF(6.9, 9.0))
+    elif kind == "rotate_left":
+        painter.drawArc(QRectF(3.2, 3.2, 9.6, 9.6), 140 * 16, -265 * 16)
+        painter.drawLine(QPointF(4.2, 5.1), QPointF(3.8, 2.6))
+        painter.drawLine(QPointF(4.2, 5.1), QPointF(6.7, 5.3))
+    elif kind == "rotate_right":
+        painter.drawArc(QRectF(3.2, 3.2, 9.6, 9.6), 40 * 16, 265 * 16)
+        painter.drawLine(QPointF(11.8, 5.1), QPointF(12.2, 2.6))
+        painter.drawLine(QPointF(11.8, 5.1), QPointF(9.3, 5.3))
 
     painter.end()
     return QIcon(px)
@@ -340,6 +348,7 @@ class DetailStatusBar(QFrame):
     zoom_changed = pyqtSignal(float)
     zoom_step_requested = pyqtSignal(int)
     zoom_fit_requested = pyqtSignal()
+    rotate_requested = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -386,7 +395,30 @@ class DetailStatusBar(QFrame):
 
         layout.addStretch(1)
 
-        # Right group: Fit button | Zoom % | Zoom- | Slider | Zoom+
+        # Right group: Rotate L/R | Divider | Fit button | Zoom % | Zoom- | Slider | Zoom+
+        self.btn_rotate_left = QToolButton(self)
+        self.btn_rotate_left.setObjectName("detail_status_btn")
+        self.btn_rotate_left.setFixedSize(26, 26)
+        self.btn_rotate_left.setIconSize(QSize(15, 15))
+        self.btn_rotate_left.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_rotate_left.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_rotate_left.clicked.connect(lambda: self.rotate_requested.emit(-90))
+        layout.addWidget(self.btn_rotate_left)
+
+        self.btn_rotate_right = QToolButton(self)
+        self.btn_rotate_right.setObjectName("detail_status_btn")
+        self.btn_rotate_right.setFixedSize(26, 26)
+        self.btn_rotate_right.setIconSize(QSize(15, 15))
+        self.btn_rotate_right.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_rotate_right.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_rotate_right.clicked.connect(lambda: self.rotate_requested.emit(90))
+        layout.addWidget(self.btn_rotate_right)
+
+        self.rotate_sep = QFrame(self)
+        self.rotate_sep.setObjectName("detail_status_sep")
+        self.rotate_sep.setFixedSize(1, 14)
+        layout.addWidget(self.rotate_sep)
+
         self.btn_fit = QToolButton(self)
         self.btn_fit.setObjectName("detail_status_btn")
         self.btn_fit.setFixedSize(28, 26)
@@ -473,6 +505,8 @@ class DetailStatusBar(QFrame):
             self.zoom_slider.setValue(pct)
             self.zoom_label.setText(f"{pct}%")
             self.zoom_slider.setEnabled(enabled)
+            self.btn_rotate_left.setEnabled(enabled)
+            self.btn_rotate_right.setEnabled(enabled)
             self.btn_fit.setEnabled(enabled)
             self.zoom_label.setEnabled(enabled)
             self.btn_zoom_out.setEnabled(enabled and pct > 100)
@@ -480,11 +514,22 @@ class DetailStatusBar(QFrame):
         finally:
             self._syncing_slider = False
 
-    def set_tooltips(self, fit_tip: str, zoom_out_tip: str, zoom_in_tip: str):
+    def set_tooltips(
+        self,
+        fit_tip: str,
+        zoom_out_tip: str,
+        zoom_in_tip: str,
+        rotate_left_tip: str = "",
+        rotate_right_tip: str = "",
+    ):
         self.btn_fit.setToolTip(fit_tip)
         self.zoom_label.setToolTip(fit_tip)
         self.btn_zoom_out.setToolTip(zoom_out_tip)
         self.btn_zoom_in.setToolTip(zoom_in_tip)
+        if rotate_left_tip:
+            self.btn_rotate_left.setToolTip(rotate_left_tip)
+        if rotate_right_tip:
+            self.btn_rotate_right.setToolTip(rotate_right_tip)
 
     def apply_theme(self, theme: dict, dark_mode: bool):
         self._theme = theme
@@ -495,6 +540,8 @@ class DetailStatusBar(QFrame):
 
         self.res_icon.setPixmap(_make_status_icon("resolution", icon_color, 16, dpr).pixmap(QSize(15, 15), dpr))
         self.size_icon.setPixmap(_make_status_icon("filesize", icon_color, 16, dpr).pixmap(QSize(15, 15), dpr))
+        self.btn_rotate_left.setIcon(_make_status_icon("rotate_left", btn_icon_color, 16, dpr))
+        self.btn_rotate_right.setIcon(_make_status_icon("rotate_right", btn_icon_color, 16, dpr))
         self.btn_fit.setIcon(_make_status_icon("fit", btn_icon_color, 16, dpr))
         self.btn_zoom_out.setIcon(_make_status_icon("zoom_out", btn_icon_color, 16, dpr))
         self.btn_zoom_in.setIcon(_make_status_icon("zoom_in", btn_icon_color, 16, dpr))
@@ -510,6 +557,10 @@ class DetailStatusBar(QFrame):
             }}
             QFrame#detail_status_bar QWidget {{
                 background-color: transparent;
+            }}
+            QFrame#detail_status_sep {{
+                background-color: {theme['border']};
+                border: none;
             }}
             QLabel#detail_status_format {{
                 background-color: transparent;

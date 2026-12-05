@@ -2,7 +2,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 
 INVALID_FILENAME_CHARS = r'<>:"/\|?*'
@@ -50,6 +50,8 @@ class CleanImageExporter:
         with Image.open(source_path) as image:
             if getattr(image, "is_animated", False):
                 image.seek(0)
+            else:
+                image = ImageOps.exif_transpose(image)
 
             has_alpha = image.mode in ("RGBA", "LA") or "transparency" in image.info
             frame = image.convert("RGBA" if has_alpha else "RGB")

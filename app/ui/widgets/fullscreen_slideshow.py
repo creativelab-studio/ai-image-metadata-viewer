@@ -1,6 +1,6 @@
 import os
 
-from PIL import Image
+from PIL import Image, ImageOps
 from PyQt6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
@@ -358,7 +358,7 @@ class FullscreenSlideshowWindow(QWidget):
                 self.animation_timer.start(self._animation_frame_duration(image))
             else:
                 with image:
-                    self.source_pixmap = pil2pixmap(image)
+                    self.source_pixmap = pil2pixmap(ImageOps.exif_transpose(image))
             self.reset_zoom()
             self.render_image()
             self.update_play_pause_button()

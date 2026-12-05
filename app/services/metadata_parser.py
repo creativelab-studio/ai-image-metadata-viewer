@@ -611,6 +611,117 @@ class MetadataParserMixin:
                 return text[len('prompt:'):]
         return ""
 
+    def _exif_float(self, value):
+        if value is None:
+            return None
+        try:
+            if isinstance(value, (tuple, list)) and len(value) == 2 and value[1]:
+                return float(value[0]) / float(value[1])
+            return float(value)
+        except Exception:
+            return None
+
+    def _exif_text(self, value):
+        if value is None:
+            return ""
+        text = self._metadata_text_value(value) if isinstance(value, (str, bytes)) else str(value)
+        return text.replace("\x00", "").strip()
+
+    def parse_exif_data(self, img):
+        """Extract human-readable camera & shooting EXIF metadata for regular photos."""
+        camera_lines = []
+        exif_params = []
+        try:
+            exif = img.getexif()
+            if not exif:
+                return camera_lines, exif_params
+            try:
+                exif_ifd = exif.get_ifd(0x8769) or {}
+            except Exception:
+                exif_ifd = {}
+
+            make = self._exif_text(exif.get(271))
+            model = self._exif_text(exif.get(272))
+            if make and model:
+                camera_name = model if model.lower().startswith(make.lower()) else f"{make} {model}"
+            else:
+                camera_name = model or make
+            if camera_name:
+                camera_lines.append(f"Camera: {camera_name}")
+
+            lens_model = self._exif_text(exif_ifd.get(42036)) or self._exif_text(exif.get(42036))
+            if lens_model:
+                camera_lines.append(f"Lens: {lens_model}")
+
+            software = self._exif_text(exif.get(305))
+            if software and not software.lower().startswith("prompt:"):
+                camera_lines.append(f"Software: {software}")
+
+            focal = self._exif_float(exif_ifd.get(37386) or exif.get(37386))
+            focal_35 = self._exif_float(exif_ifd.get(41989) or exif.get(41989))
+            if focal is not None and focal > 0:
+                focal_str = f"{focal:g} mm" if abs(focal - round(focal)) < 0.05 else f"{focal:.1f} mm"
+                if focal_35 is not None and focal_35 > 0 and abs(focal_35 - focal) >= 1.5:
+                    focal_str = f"{focal_str}\n({int(round(focal_35))} mm eq.)"
+                exif_params.append(("Focal Length", focal_str))
+            elif focal_35 is not None and focal_35 > 0:
+                exif_params.append(("Focal Length", f"{int(round(focal_35))} mm"))
+
+            fnum = self._exif_float(exif_ifd.get(33437) or exif.get(33437))
+            if fnum is not None and fnum > 0:
+                f_str = f"f/{fnum:.1f}".rstrip("0").rstrip(".")
+                exif_params.append(("Aperture", f_str))
+
+            exp = self._exif_float(exif_ifd.get(33434) or exif.get(33434))
+            if exp is not None and exp > 0:
+                if exp < 1.0:
+                    denom = max(1, int(round(1.0 / exp)))
+                    shutter_str = f"1/{denom} s"
+                else:
+                    shutter_str = f"{exp:.2f}".rstrip("0").rstrip(".") + " s"
+                exif_params.append(("Shutter", shutter_str))
+
+            iso_raw = exif_ifd.get(34855) or exif_ifd.get(34867) or exif.get(34855)
+            if isinstance(iso_raw, (tuple, list)) and iso_raw:
+                iso_raw = iso_raw[0]
+            if iso_raw is not None:
+                try:
+                    iso_val = int(iso_raw)
+                    if iso_val > 0:
+                        exif_params.append(("ISO", str(iso_val)))
+                except Exception:
+                    pass
+
+            ev = self._exif_float(exif_ifd.get(37380) or exif.get(37380))
+            if ev is not None:
+                if abs(ev) < 1e-3:
+                    ev_str = "0 EV"
+                else:
+                    sign = "+" if ev > 0 else ""
+                    ev_str = f"{sign}{ev:.1f} EV"
+                exif_params.append(("Exposure Bias", ev_str))
+
+            dt = (
+                self._exif_text(exif_ifd.get(36867))
+                or self._exif_text(exif_ifd.get(36868))
+                or self._exif_text(exif.get(306))
+            )
+            if dt:
+                if len(dt) >= 10 and dt[4] == ":" and dt[7] == ":":
+                    dt = dt[:4] + "-" + dt[5:7] + "-" + dt[8:]
+                exif_params.append(("Date Taken", dt))
+
+            wb = exif_ifd.get(41987)
+            if wb in (0, 1):
+                exif_params.append(("White Balance", "Auto" if wb == 0 else "Manual"))
+
+            flash = exif_ifd.get(37385)
+            if isinstance(flash, int):
+                exif_params.append(("Flash", "Fired" if (flash & 1) else "Off"))
+        except Exception:
+            pass
+        return camera_lines, exif_params
+
     def parse_metadata(self, img, path, w, h):
         info = img.info
         filename = os.path.basename(path)
@@ -629,6 +740,8 @@ class MetadataParserMixin:
             'positive': '',
             'negative': '',
             'parameters': [],
+            'exif_camera': [],
+            'exif_params': [],
             'empty_message': self.tr('no_data_desc'),
         }
 
@@ -701,5 +814,12 @@ class MetadataParserMixin:
                 'negative': neg,
                 'parameters': self.normalize_parameter_pairs(param_pairs),
             })
+            return metadata
+
+        exif_camera, exif_params = self.parse_exif_data(img)
+        if exif_camera or exif_params:
+            metadata['exif_camera'] = exif_camera
+            metadata['exif_params'] = exif_params
+
 
         return metadata

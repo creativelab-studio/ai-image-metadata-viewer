@@ -1,6 +1,6 @@
 import os
 
-from PIL import Image
+from PIL import Image, ImageOps
 from PyQt6.QtCore import QObject, QRunnable, pyqtSignal
 from PyQt6.QtGui import QImage
 
@@ -48,15 +48,25 @@ class ThumbnailTask(QRunnable):
                     source = "disk"
 
             if image.isNull():
+                pil_thumb = None
                 with Image.open(self.path) as img:
+                    if not getattr(img, "is_animated", False):
+                        img = ImageOps.exif_transpose(img)
                     img.thumbnail(self.render_size, Image.Resampling.LANCZOS)
                     image = pil2qimage(img)
-                if not image.isNull() and self.cache_file and not self.session.cancelled:
+                    if self.cache_file and not self.session.cancelled:
+                        has_alpha = img.mode in ("RGBA", "LA") or "transparency" in img.info
+                        pil_thumb = img.convert("RGBA" if has_alpha else "RGB")
+                if not image.isNull() and pil_thumb is not None and self.cache_file and not self.session.cancelled:
                     tmp_path = None
                     try:
                         os.makedirs(os.path.dirname(self.cache_file), exist_ok=True)
                         tmp_path = f"{self.cache_file}.{os.getpid()}.{id(self)}.tmp"
-                        image.save(tmp_path, "PNG")
+                        fmt = "WEBP" if self.cache_file.lower().endswith(".webp") else "PNG"
+                        if fmt == "WEBP":
+                            pil_thumb.save(tmp_path, "WEBP", quality=82, method=4)
+                        else:
+                            pil_thumb.save(tmp_path, "PNG")
                         os.replace(tmp_path, self.cache_file)
                     except Exception:
                         if tmp_path:

@@ -100,6 +100,18 @@ def draw_toolbar_icon(painter: QPainter, kind: str, color: str | QColor, x: floa
         painter.drawArc(QRectF(3.2, 3.2, 11.6, 11.6), 40 * 16, 295 * 16)
         painter.drawLine(QPointF(13.6, 3.4), QPointF(14.6, 6.8))
         painter.drawLine(QPointF(11.2, 6.6), QPointF(14.6, 6.8))
+    elif kind == "settings":
+        # Precision 6-spoke gear icon
+        import math
+        painter.drawEllipse(QRectF(6.5, 6.5, 5.0, 5.0))
+        painter.drawEllipse(QRectF(3.7, 3.7, 10.6, 10.6))
+        for deg in range(0, 360, 45):
+            rad = math.radians(deg)
+            x1 = 9.0 + 5.3 * math.cos(rad)
+            y1 = 9.0 + 5.3 * math.sin(rad)
+            x2 = 9.0 + 6.9 * math.cos(rad)
+            y2 = 9.0 + 6.9 * math.sin(rad)
+            painter.drawLine(QPointF(x1, y1), QPointF(x2, y2))
 
     painter.restore()
 

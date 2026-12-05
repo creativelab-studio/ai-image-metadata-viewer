@@ -10,7 +10,7 @@ import traceback
 import ctypes
 import subprocess
 import send2trash
-from PIL import Image
+from PIL import Image, ImageOps
 from collections import OrderedDict
 from urllib.parse import unquote, urlparse
 
@@ -21,21 +21,77 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QScrollArea, QToolBar, QMessageBox,
     QFrame, QPushButton, QSizePolicy, QAbstractItemView, QAbstractButton,
     QToolButton, QMenu, QGridLayout, QDialog, QCheckBox, QGraphicsOpacityEffect,
-    QLineEdit, QComboBox, QWidgetAction
+    QLineEdit, QComboBox, QWidgetAction, QTextEdit, QPlainTextEdit
 )
 from PyQt6.QtCore import QPoint, QPropertyAnimation
 from PyQt6.QtGui import (
     QPixmap, QIcon, QAction, QActionGroup, QDragEnterEvent, QDragMoveEvent, QDropEvent,
     QImage, QResizeEvent, QColor, QPainter, QShowEvent, QCursor,
-    QShortcut, QKeySequence, QGuiApplication, QFontMetrics, QPen, QDesktopServices
+    QShortcut, QKeySequence, QGuiApplication, QFontMetrics, QPen, QDesktopServices, QTransform
 )
 from PyQt6.QtCore import Qt, QSize, QThread, pyqtSignal, QTimer, QSettings, QRectF, QPointF, QObject, QRunnable, QThreadPool, QStandardPaths, QLockFile, QUrl, QEvent
 from app.core.constants import (
-    THUMBNAIL_BATCH_SIZE, THUMBNAIL_FLUSH_INTERVAL_MS, THUMBNAIL_ICON_SIZE,
-    THUMBNAIL_IDLE_CLEANUP_DELAY_MS, THUMBNAIL_MEMORY_TARGET_BYTES, VALID_EXTENSIONS,
+    IMAGE_FILE_DIALOG_FILTER, THUMBNAIL_BATCH_SIZE, THUMBNAIL_FLUSH_INTERVAL_MS,
+    THUMBNAIL_ICON_SIZE, THUMBNAIL_IDLE_CLEANUP_DELAY_MS,
+    THUMBNAIL_MEMORY_TARGET_BYTES, VALID_EXTENSIONS,
 )
 from app.utils.icons import create_emoji_icon, create_glyph_icon
-from app.utils.image_utils import pil2pixmap
+from app.utils.image_utils import (
+    is_rotation_autosave_supported,
+    pil2pixmap,
+    pil2qimage,
+    rotate_image_file_preserving_metadata,
+)
+
+
+class _DetailPrefetchSignals(QObject):
+    ready = pyqtSignal(int, str, object, object, int, int)
+
+
+class _DetailPrefetchTask(QRunnable):
+    def __init__(self, request_id: int, path: str, signature, is_stale_fn):
+        super().__init__()
+        self.request_id = request_id
+        self.path = path
+        self.signature = signature
+        self.is_stale_fn = is_stale_fn
+        self.signals = _DetailPrefetchSignals()
+        self.setAutoDelete(True)
+
+    def run(self):
+        if self.is_stale_fn(self.request_id):
+            return
+        try:
+            with Image.open(self.path) as img:
+                if getattr(img, "is_animated", False) and getattr(img, "n_frames", 1) > 1:
+                    return
+                if self.is_stale_fn(self.request_id):
+                    return
+                oriented = ImageOps.exif_transpose(img)
+                w, h = oriented.size
+                qimg = pil2qimage(oriented)
+                if not qimg.isNull() and not self.is_stale_fn(self.request_id):
+                    self.signals.ready.emit(self.request_id, self.path, self.signature, qimg, w, h)
+        except Exception:
+            pass
+
+
+class _RotationSaveSignals(QObject):
+    finished = pyqtSignal(str, bool, object, str, bool)
+
+
+class _RotationSaveTask(QRunnable):
+    def __init__(self, path: str, deg: int, show_feedback: bool):
+        super().__init__()
+        self.path = path
+        self.deg = deg
+        self.show_feedback = show_feedback
+        self.signals = _RotationSaveSignals()
+        self.setAutoDelete(True)
+
+    def run(self):
+        ok, new_size, status = rotate_image_file_preserving_metadata(self.path, self.deg)
+        self.signals.finished.emit(self.path, ok, new_size, status, self.show_feedback)
 from app.utils.win_frameless import (
     apply_windows_frameless_style,
     handle_windows_native_event,
@@ -55,6 +111,7 @@ from app.ui.widgets.fullscreen_slideshow import FullscreenSlideshowWindow
 from app.ui.widgets.grid import GridListWidget
 from app.ui.widgets.metadata_panel import MetadataPanel
 from app.ui.widgets.recent_folders import RecentFoldersWidget
+from app.ui.widgets.settings_dialog import SettingsDialog
 from app.ui.widgets.toolbar_buttons import HoverExpandButton, HoverExpandSplitButton, create_toolbar_icon
 
 
@@ -88,7 +145,7 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self.sort_mode = self.settings.value("sort_mode", "name_natural", type=str)
         self.clean_exporter = CleanImageExporter()
 
-        self.setWindowTitle("AI Image Metadata Viewer v2.0.0")
+        self.setWindowTitle("AI Image Metadata Viewer v2.1.0")
         project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self._app_icon_path = os.path.join(project_root, "app.ico")
         if hasattr(sys, "_MEIPASS"):
@@ -99,7 +156,12 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             self.setWindowIcon(QIcon(self._app_icon_path))
         self._initial_geometry_applied = False
         self._frameless_initialized = False
-        self.metadata_panel_visible = False
+        self.wheel_action = self.settings.value("wheel_action", "zoom", type=str)
+        if self.wheel_action not in ("zoom", "navigate"):
+            self.wheel_action = "zoom"
+        self._last_wheel_nav_ts = 0.0
+        self.default_metadata_open = self.settings.value("default_metadata_open", False, type=bool)
+        self.metadata_panel_visible = self.default_metadata_open
         self._rendered_metadata_path = None
         self._metadata_toggle_hovering = False
         self._close_btn_hovered = False
@@ -137,7 +199,12 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self._thumbnail_memory_bytes = 0
         self._thumbnail_cache_dir = self._resolve_thumbnail_cache_dir()
         self._thumbnail_cache_index_path = os.path.join(self._thumbnail_cache_dir, 'index.json') if self._thumbnail_cache_dir else None
-        self._thumbnail_disk_cache_enabled = bool(self._thumbnail_cache_dir)
+        saved_limit_mb = self.settings.value("thumbnail_cache_limit_mb", 512, type=int)
+        if saved_limit_mb not in (0, 256, 512, 1024):
+            saved_limit_mb = 512
+        self.thumbnail_cache_limit_mb = saved_limit_mb
+        self._thumbnail_disk_max_bytes = max(0, self.thumbnail_cache_limit_mb) * 1024 * 1024
+        self._thumbnail_disk_cache_enabled = bool(self._thumbnail_cache_dir) and self.thumbnail_cache_limit_mb > 0
         self._thumbnail_cache_index = {}
         self._thumbnail_cache_path_map = {}
         self._thumbnail_cache_folder_map = {}
@@ -187,6 +254,19 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self.current_neg_text = ""
         self._drop_handling = False
         self.original_pixmap = None
+        self._unrotated_pixmap = None
+        self.detail_rotation = 0
+        self._pending_rotation_path = None
+        self._pending_rotation_deg = 0
+        self._rotation_save_pool = QThreadPool(self)
+        self._rotation_save_pool.setMaxThreadCount(1)
+        self._detail_prefetch_pool = QThreadPool(self)
+        self._detail_prefetch_pool.setMaxThreadCount(2)
+        self._detail_prefetch_cache = OrderedDict()
+        self._detail_prefetch_max_items = 6
+        self._detail_prefetch_inflight = set()
+        self._detail_prefetch_request_id = 0
+        self._grid_thumbnails_deferred = False
         self.base_scale = 1.0
         self.zoom_factor = 1.0
         self.max_zoom_factor = 8.0
@@ -200,7 +280,10 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             self.slideshow_mode = "detail"
         self.fullscreen_slideshow = None
         self.fullscreen_slideshow_return_view = "detail"
-        self.slideshow_interval_ms = 2500
+        self.slideshow_interval_ms = max(
+            1000,
+            min(15000, self.settings.value("slideshow_interval_ms", 2500, type=int)),
+        )
 
         self.detail_animation_timer = QTimer(self)
         self.detail_animation_timer.setSingleShot(True)
@@ -319,6 +402,10 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         if event.type() == QEvent.Type.WindowStateChange:
             self.update_window_control_icons()
             QTimer.singleShot(0, self.update_toolbar_overlays)
+
+    def closeEvent(self, event):
+        self.flush_pending_rotation_save(show_feedback=False, wait=True)
+        super().closeEvent(event)
 
     def nativeEvent(self, eventType, message):
         handled = handle_windows_native_event(self, eventType, message, self._is_titlebar_drag_pos)
@@ -745,6 +832,15 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         )
         toolbar_layout.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignVCenter)
 
+        self.settings_action = QAction(self.tr('settings'), self)
+        self.settings_action.triggered.connect(self.open_settings_dialog)
+        self.settings_button = HoverExpandButton(
+            self.settings_action,
+            "settings",
+            parent=self.toolbar,
+        )
+        toolbar_layout.addWidget(self.settings_button, 0, Qt.AlignmentFlag.AlignVCenter)
+
         self.toolbar_expand_buttons = [
             self.back_button,
             self.slideshow_button,
@@ -752,6 +848,7 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             self.lang_button,
             self.theme_button,
             self.clear_button,
+            self.settings_button,
         ]
 
         self.win_ctrl_separator = QFrame(self.titlebar_container)
@@ -1570,6 +1667,7 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self.detail_status_bar.zoom_changed.connect(self.set_zoom_factor_from_bar)
         self.detail_status_bar.zoom_step_requested.connect(self.step_zoom_from_bar)
         self.detail_status_bar.zoom_fit_requested.connect(self.reset_zoom_to_fit)
+        self.detail_status_bar.rotate_requested.connect(self.rotate_current_image)
         layout.addWidget(self.detail_status_bar)
 
         self.stacked_widget.addWidget(self.detail_page)
@@ -1607,6 +1705,59 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         # Escape: collapse metadata panel first, then return to grid view.
         self.shortcut_escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         self.shortcut_escape.activated.connect(self._shortcut_escape)
+
+        # Ctrl+C / Ctrl+Shift+C: copy current image / file path(s).
+        self.shortcut_copy_image = QShortcut(QKeySequence("Ctrl+C"), self)
+        self.shortcut_copy_image.activated.connect(self._shortcut_copy_image)
+
+        self.shortcut_copy_path = QShortcut(QKeySequence("Ctrl+Shift+C"), self)
+        self.shortcut_copy_path.activated.connect(self._shortcut_copy_path)
+
+        # R / Shift+R: rotate current detail view 90 deg CW / CCW.
+        self.shortcut_rotate_right = QShortcut(QKeySequence(Qt.Key.Key_R), self)
+        self.shortcut_rotate_right.activated.connect(self._shortcut_rotate_right)
+
+        self.shortcut_rotate_left = QShortcut(QKeySequence("Shift+R"), self)
+        self.shortcut_rotate_left.activated.connect(self._shortcut_rotate_left)
+
+    def _shortcut_copy_image(self):
+        focused = QApplication.focusWidget()
+        if isinstance(focused, QLineEdit) and focused.hasSelectedText():
+            focused.copy()
+            return
+        if isinstance(focused, (QTextEdit, QPlainTextEdit)) and focused.textCursor().hasSelection():
+            focused.copy()
+            return
+        if self.stacked_widget.currentIndex() == 1 and self.current_image_path:
+            self.copy_image_to_clipboard(self.current_image_path)
+        elif self.stacked_widget.currentIndex() == 0:
+            selected = [it.data(Qt.ItemDataRole.UserRole) for it in self.list_widget.selectedItems()]
+            paths = self.valid_export_image_paths(selected)
+            if len(paths) == 1:
+                self.copy_image_to_clipboard(paths[0])
+
+    def _shortcut_copy_path(self):
+        if isinstance(QApplication.focusWidget(), QLineEdit):
+            return
+        if self.stacked_widget.currentIndex() == 1 and self.current_image_path:
+            self.copy_paths_to_clipboard([self.current_image_path])
+        elif self.stacked_widget.currentIndex() == 0:
+            selected = [it.data(Qt.ItemDataRole.UserRole) for it in self.list_widget.selectedItems()]
+            paths = self.valid_export_image_paths(selected)
+            if paths:
+                self.copy_paths_to_clipboard(paths)
+
+    def _shortcut_rotate_right(self):
+        if isinstance(QApplication.focusWidget(), QLineEdit):
+            return
+        if self.stacked_widget.currentIndex() == 1 and self.has_zoomable_image():
+            self.rotate_current_image(90)
+
+    def _shortcut_rotate_left(self):
+        if isinstance(QApplication.focusWidget(), QLineEdit):
+            return
+        if self.stacked_widget.currentIndex() == 1 and self.has_zoomable_image():
+            self.rotate_current_image(-90)
 
     def _shortcut_toggle_metadata(self):
         if isinstance(QApplication.focusWidget(), QLineEdit):
@@ -2095,9 +2246,16 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         if not self.confirm_delete_action(message):
             return
 
+        deleted_norm = {os.path.normpath(p) for p in paths}
+        if self._pending_rotation_path and os.path.normpath(self._pending_rotation_path) in deleted_norm:
+            self._pending_rotation_path = None
+            self._pending_rotation_deg = 0
+        self.flush_pending_rotation_save(show_feedback=False, wait=True)
+
         error = False
         for path in paths:
             try:
+                self._invalidate_detail_prefetch_for_path(path)
                 self.remove_thumbnail_cache_for_path(path)
                 if os.path.exists(path):
                     send2trash.send2trash(path)
@@ -2224,7 +2382,10 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
 
     # ---------- Clear all ----------
     def clear_all(self):
+        self.flush_pending_rotation_save(show_feedback=False)
         self.cancel_thumbnail_loading()
+        self._clear_detail_prefetch_cache()
+        self._grid_thumbnails_deferred = False
         self.loader_thread = None
         self.stop_slideshow(sync_fullscreen_detail=False)
         self.stop_detail_animation()
@@ -2259,7 +2420,7 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self._rendered_metadata_path = None
         if hasattr(self, "detail_status_bar"):
             self.detail_status_bar.set_file_info(None)
-        self.set_metadata_panel_visible(False, refit=False)
+        self.set_metadata_panel_visible(self.default_metadata_open, refit=False)
         self.hide_toast()
 
         self.stacked_widget.setCurrentIndex(0)
@@ -2287,6 +2448,8 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self.back_action.setText(self.tr('back'))
         self.theme_action.setText(self.tr('theme'))
         self.lang_action.setText(self.tr('lang_btn'))
+        if hasattr(self, 'settings_action'):
+            self.settings_action.setText(self.tr('settings'))
         if hasattr(self, 'metadata_search_edit'):
             self.update_metadata_indexing_status()
             self.filter_button.setToolTip(self.tr("filter"))
@@ -2338,7 +2501,13 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self.update_metadata_toggle_button_style()
         self.update_recent_folders_ui()
         if hasattr(self, "detail_status_bar"):
-            self.detail_status_bar.set_tooltips(self.tr("zoom_fit"), self.tr("zoom_out"), self.tr("zoom_in"))
+            self.detail_status_bar.set_tooltips(
+                self.tr("zoom_fit"),
+                self.tr("zoom_out"),
+                self.tr("zoom_in"),
+                self.tr("rotate_left"),
+                self.tr("rotate_right"),
+            )
         self.update_toolbar_overlays()
         if self.stacked_widget.currentIndex() == 1 and self.current_image_path:
             self.show_image_detail(self.current_image_path, keep_view=True)
@@ -2391,9 +2560,21 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             return
 
         menu = QMenu(self)
+        copy_image_action = menu.addAction(self.tr("copy_image")) if len(paths) == 1 else None
+        copy_path_action = menu.addAction(self.tr("copy_path"))
+        reveal_action = menu.addAction(self.tr("reveal_in_explorer")) if len(paths) == 1 else None
+        menu.addSeparator()
         export_action = menu.addAction(self.tr("export_clean_grid"))
         selected_action = menu.exec(self.list_widget.viewport().mapToGlobal(pos))
-        if selected_action == export_action:
+        if selected_action is None:
+            return
+        if selected_action == copy_image_action:
+            self.copy_image_to_clipboard(paths[0])
+        elif selected_action == copy_path_action:
+            self.copy_paths_to_clipboard(paths)
+        elif selected_action == reveal_action:
+            self.reveal_in_explorer(paths[0])
+        elif selected_action == export_action:
             self.export_clean_images(paths)
 
     def show_detail_context_menu_from_image(self, pos: QPoint):
@@ -2411,12 +2592,201 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         toggle_label = self.tr("metadata_toggle_hide") if self.metadata_panel_visible else self.tr("metadata_toggle_show")
         toggle_metadata_action = menu.addAction(toggle_label)
         menu.addSeparator()
+        rotate_left_action = menu.addAction(self.tr("rotate_left"))
+        rotate_right_action = menu.addAction(self.tr("rotate_right"))
+        menu.addSeparator()
+        copy_image_action = menu.addAction(f"{self.tr('copy_image')} (Ctrl+C)")
+        copy_path_action = menu.addAction(f"{self.tr('copy_path')} (Ctrl+Shift+C)")
+        reveal_action = menu.addAction(self.tr("reveal_in_explorer"))
+        menu.addSeparator()
         export_action = menu.addAction(self.tr("export_clean_detail"))
         selected_action = menu.exec(global_pos)
+        if selected_action is None:
+            return
         if selected_action == toggle_metadata_action:
             self.toggle_metadata_panel()
+        elif selected_action == rotate_left_action:
+            self.rotate_current_image(-90)
+        elif selected_action == rotate_right_action:
+            self.rotate_current_image(90)
+        elif selected_action == copy_image_action:
+            self.copy_image_to_clipboard(paths[0])
+        elif selected_action == copy_path_action:
+            self.copy_paths_to_clipboard(paths)
+        elif selected_action == reveal_action:
+            self.reveal_in_explorer(paths[0])
         elif selected_action == export_action:
             self.export_clean_images(paths)
+
+    def copy_image_to_clipboard(self, path: str | None = None):
+        target = path or self.current_image_path
+        if not target or not os.path.isfile(target):
+            return
+        try:
+            pixmap = None
+            if (
+                self.stacked_widget.currentIndex() == 1
+                and self.current_image_path
+                and os.path.normpath(target) == os.path.normpath(self.current_image_path)
+                and self.has_zoomable_image()
+            ):
+                pixmap = self.original_pixmap
+            else:
+                with Image.open(target) as img:
+                    if not getattr(img, "is_animated", False):
+                        img = ImageOps.exif_transpose(img)
+                    pixmap = pil2pixmap(img)
+            if pixmap is not None and not pixmap.isNull():
+                QApplication.clipboard().setImage(pixmap.toImage())
+                self.show_toast(self.tr("copied_image"))
+        except Exception:
+            pass
+
+    def copy_paths_to_clipboard(self, paths):
+        valid = [os.path.normpath(p) for p in paths if p]
+        if not valid:
+            return
+        QApplication.clipboard().setText("\n".join(valid))
+        self.show_toast(self.tr("copied_path"))
+
+    def reveal_in_explorer(self, path: str | None):
+        if not path:
+            return
+        norm = os.path.normpath(path)
+        if not os.path.exists(norm):
+            return
+        try:
+            if sys.platform == "win32":
+                subprocess.Popen(["explorer", "/select,", norm])
+            else:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(norm)))
+        except Exception:
+            pass
+
+    def rotate_current_image(self, delta_deg: int):
+        if self.stacked_widget.currentIndex() != 1 or not self.has_zoomable_image():
+            return
+        step = int(delta_deg)
+        self.detail_rotation = (self.detail_rotation + step) % 360
+        if self.detail_animation_image is not None:
+            self.base_scale = 0.0
+            self.zoom_factor = 1.0
+            self._render_animation_frame()
+            self.show_toast(self.tr("rotate_animated_preview"), duration=1800)
+            return
+        base_pm = self._unrotated_pixmap or self.original_pixmap
+        if base_pm is None or base_pm.isNull():
+            return
+        if self.detail_rotation == 0:
+            self.original_pixmap = base_pm
+        else:
+            self.original_pixmap = base_pm.transformed(
+                QTransform().rotate(self.detail_rotation),
+                Qt.TransformationMode.SmoothTransformation,
+            )
+        viewport = self.image_scroll.viewport()
+        fit_w = max(1, viewport.width() - self.zoom_padding)
+        fit_h = max(1, viewport.height() - self.zoom_padding)
+        self.base_scale = min(fit_w / max(1, self.original_pixmap.width()), fit_h / max(1, self.original_pixmap.height()))
+        self.zoom_factor = 1.0
+        self.render_current_zoom()
+
+        if self.current_image_path and os.path.isfile(self.current_image_path):
+            norm_path = os.path.normpath(self.current_image_path)
+            if hasattr(self, "detail_status_bar"):
+                self.detail_status_bar.set_file_info(
+                    norm_path,
+                    self.original_pixmap.width(),
+                    self.original_pixmap.height(),
+                )
+            if not is_rotation_autosave_supported(norm_path):
+                self.show_toast(self.tr("rotate_preview_only"), duration=2200)
+                return
+            if self._pending_rotation_path and self._pending_rotation_path != norm_path:
+                self.flush_pending_rotation_save(show_feedback=False)
+            self._pending_rotation_path = norm_path
+            self._pending_rotation_deg = (self._pending_rotation_deg + step) % 360
+            if self._pending_rotation_deg == 0:
+                self._pending_rotation_path = None
+
+    def _refresh_single_grid_thumbnail(self, path: str):
+        norm = os.path.normpath(path)
+        self.remove_thumbnail_cache_for_path(norm)
+        if not os.path.isfile(norm):
+            return
+        try:
+            render_size, dpr = self._thumbnail_render_params()
+            signature = self._get_file_signature(norm)
+            cache_key = self._make_thumbnail_cache_key(norm, signature, render_size[0])
+            with Image.open(norm) as img:
+                if not getattr(img, "is_animated", False):
+                    img = ImageOps.exif_transpose(img)
+                img.thumbnail(render_size, Image.Resampling.LANCZOS)
+                pixmap = pil2pixmap(img)
+                has_alpha = img.mode in ("RGBA", "LA") or "transparency" in img.info
+                pil_thumb = img.convert("RGBA" if has_alpha else "RGB")
+            if pixmap.isNull():
+                return
+            max_side = max(pixmap.width(), pixmap.height())
+            logical_max = max(THUMBNAIL_ICON_SIZE.width(), THUMBNAIL_ICON_SIZE.height())
+            eff_dpr = min(dpr, max(1.0, max_side / float(logical_max)))
+            pixmap.setDevicePixelRatio(eff_dpr)
+            if cache_key:
+                self._put_memory_thumbnail(cache_key, norm, pixmap)
+                cache_file = self._thumbnail_cache_file(cache_key)
+                if self._thumbnail_disk_cache_enabled and cache_file:
+                    try:
+                        os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+                        tmp_path = f"{cache_file}.{os.getpid()}.rot.tmp"
+                        if cache_file.lower().endswith(".webp"):
+                            pil_thumb.save(tmp_path, "WEBP", quality=82, method=4)
+                        else:
+                            pil_thumb.save(tmp_path, "PNG")
+                        os.replace(tmp_path, cache_file)
+                        self._register_thumbnail_cache_entry(cache_key, norm, signature, cache_file)
+                    except Exception:
+                        pass
+            self.add_thumbnail_item(norm, pixmap)
+        except Exception:
+            pass
+
+    def _on_rotation_save_finished(self, path: str, ok: bool, new_size, status: str, show_feedback: bool):
+        if ok and status == "saved":
+            self._invalidate_detail_prefetch_for_path(path)
+            is_current = (
+                self.current_image_path
+                and os.path.normpath(self.current_image_path) == os.path.normpath(path)
+            )
+            if is_current and not (self._pending_rotation_path == os.path.normpath(path) and self._pending_rotation_deg):
+                if self.original_pixmap is not None and not self.original_pixmap.isNull():
+                    self._unrotated_pixmap = self.original_pixmap
+                    self.detail_rotation = 0
+                if hasattr(self, "detail_status_bar") and new_size:
+                    self.detail_status_bar.set_file_info(path, new_size[0], new_size[1])
+            self._refresh_single_grid_thumbnail(path)
+            if show_feedback:
+                self.show_toast(self.tr("rotated_saved"), duration=1400)
+        elif status == "preview_only" and show_feedback:
+            self.show_toast(self.tr("rotate_preview_only"), duration=2200)
+        elif not ok and status not in ("animated", "preview_only", "noop") and show_feedback:
+            self.show_toast(self.tr("rotate_save_failed"), duration=2200)
+
+    def flush_pending_rotation_save(self, show_feedback: bool = True, wait: bool = False):
+        path = getattr(self, "_pending_rotation_path", None)
+        deg = getattr(self, "_pending_rotation_deg", 0) % 360
+        self._pending_rotation_path = None
+        self._pending_rotation_deg = 0
+        if path and deg != 0 and os.path.isfile(path):
+            if wait:
+                self._rotation_save_pool.waitForDone(10000)
+                ok, new_size, status = rotate_image_file_preserving_metadata(path, deg)
+                self._on_rotation_save_finished(path, ok, new_size, status, show_feedback)
+            else:
+                task = _RotationSaveTask(path, deg, show_feedback)
+                task.signals.finished.connect(self._on_rotation_save_finished)
+                self._rotation_save_pool.start(task)
+        elif wait and hasattr(self, "_rotation_save_pool"):
+            self._rotation_save_pool.waitForDone(10000)
 
     def valid_export_image_paths(self, paths):
         valid_paths = []
@@ -2527,6 +2897,8 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
     def reset_zoom_state(self):
         self.stop_detail_animation()
         self.original_pixmap = None
+        self._unrotated_pixmap = None
+        self.detail_rotation = 0
         self.base_scale = 1.0
         self.zoom_factor = 1.0
         self.view_center_ratio = QPointF(0.5, 0.5)
@@ -2667,7 +3039,13 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             return False
         try:
             frame = image.convert('RGBA')
-            self.original_pixmap = pil2pixmap(frame)
+            pm = pil2pixmap(frame)
+            if self.detail_rotation and not pm.isNull():
+                pm = pm.transformed(
+                    QTransform().rotate(self.detail_rotation),
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            self.original_pixmap = pm
             if self.original_pixmap.isNull():
                 return False
             if self.base_scale <= 0:
@@ -2740,6 +3118,51 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         vbar.setValue(max(0, int(center_ratio.y() * new_h - viewport_h / 2)))
         self.update_zoom_overview()
 
+    def open_settings_dialog(self):
+        dialog = SettingsDialog(
+            self.tr,
+            self.get_theme(),
+            self.dark_mode,
+            wheel_action=self.wheel_action,
+            default_metadata_open=self.default_metadata_open,
+            slideshow_interval_ms=self.slideshow_interval_ms,
+            confirm_delete=self.settings.value("confirm_delete", True, type=bool),
+            cache_limit_mb=self.thumbnail_cache_limit_mb,
+            cache_stats_fn=self.get_thumbnail_cache_stats,
+            clear_cache_fn=self._clear_cache_from_settings,
+            parent=self,
+        )
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            vals = dialog.values()
+            self.wheel_action = vals["wheel_action"]
+            self.default_metadata_open = vals["default_metadata_open"]
+            self.slideshow_interval_ms = vals["slideshow_interval_ms"]
+            self.apply_thumbnail_cache_limit(vals["thumbnail_cache_limit_mb"])
+            self.settings.setValue("wheel_action", self.wheel_action)
+            self.settings.setValue("default_metadata_open", self.default_metadata_open)
+            self.settings.setValue("slideshow_interval_ms", self.slideshow_interval_ms)
+            self.settings.setValue("confirm_delete", vals["confirm_delete"])
+            self.settings.setValue("thumbnail_cache_limit_mb", self.thumbnail_cache_limit_mb)
+            if self.slideshow_running and self.slideshow_timer.isActive():
+                self.slideshow_timer.start(self.slideshow_interval_ms)
+            if self.stacked_widget.currentIndex() == 1 and self.current_image_path:
+                self.set_metadata_panel_visible(self.default_metadata_open)
+            self.show_toast(self.tr("settings_saved"))
+
+    def apply_thumbnail_cache_limit(self, limit_mb: int):
+        if limit_mb not in (0, 256, 512, 1024):
+            limit_mb = 512
+        self.thumbnail_cache_limit_mb = int(limit_mb)
+        self._thumbnail_disk_max_bytes = self.thumbnail_cache_limit_mb * 1024 * 1024
+        self._thumbnail_disk_cache_enabled = bool(self._thumbnail_cache_dir) and self.thumbnail_cache_limit_mb > 0
+        if self._thumbnail_disk_cache_enabled:
+            self.load_thumbnail_cache_index()
+            self.schedule_thumbnail_cache_cleanup(delay_ms=1000)
+
+    def _clear_cache_from_settings(self):
+        self.clear_all_thumbnail_cache()
+        self.show_toast(self.tr("settings_cache_cleared"))
+
     def handle_image_wheel(self, event):
         if not self.has_zoomable_image():
             event.ignore()
@@ -2748,6 +3171,18 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         delta = event.angleDelta().y()
         if delta == 0:
             event.ignore()
+            return
+
+        ctrl_pressed = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if self.wheel_action == "navigate" and not ctrl_pressed and self.zoom_factor <= 1.01:
+            now = time.monotonic()
+            if now - self._last_wheel_nav_ts >= 0.09:
+                self._last_wheel_nav_ts = now
+                if delta > 0:
+                    self.show_prev_image()
+                else:
+                    self.show_next_image()
+            event.accept()
             return
 
         factor_step = 1.15 if delta > 0 else (1 / 1.15)
@@ -2797,11 +3232,19 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             QTimer.singleShot(80, self.metadata_panel.refresh_text_layouts)
 
 
+    def _refit_detail_on_resize(self):
+        if self.stacked_widget.currentIndex() != 1 or not self.current_image_path:
+            return
+        if self.has_zoomable_image():
+            self.reapply_current_zoom()
+        else:
+            self.display_image_fit(self.current_image_path)
+
     # ---------- Resize ----------
     def resizeEvent(self, event: QResizeEvent):
         if self.stacked_widget.currentIndex() == 1 and self.current_image_path:
             QTimer.singleShot(0, self.update_detail_splitter_sizes)
-            QTimer.singleShot(50, lambda: self.display_image_fit(self.current_image_path))
+            QTimer.singleShot(50, self._refit_detail_on_resize)
             QTimer.singleShot(80, self.refresh_metadata_text_layouts)
             QTimer.singleShot(0, self.position_detail_nav_buttons)
         else:
@@ -2960,27 +3403,106 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self.list_widget.clear()
         self._grid_items_by_path = {}
         self._blank_thumbnail_icon = QIcon()
+        self._clear_detail_prefetch_cache()
+        self._grid_thumbnails_deferred = True
         self.set_grid_placeholder_state(False)
         self.show_image_detail(matched_target)
 
-        expected_folder = folder_path
-        expected_files = list(sorted_files)
-        QTimer.singleShot(
-            90,
-            lambda f=expected_folder, fl=expected_files: self._finish_fast_open_background(f, fl),
-        )
-
-    def _finish_fast_open_background(self, folder_path: str, expected_files: list[str]):
-        if self.current_loaded_folder != folder_path or self._all_loaded_file_list != expected_files:
+    def _activate_deferred_grid_loading(self):
+        if not self._grid_thumbnails_deferred:
             return
-        self.prune_thumbnail_cache_for_folder(folder_path, expected_files)
-        self.reset_metadata_search_index(expected_files)
+        self._grid_thumbnails_deferred = False
+        if self.current_loaded_folder and self._all_loaded_file_list:
+            self.prune_thumbnail_cache_for_folder(self.current_loaded_folder, self._all_loaded_file_list)
+        self.reset_metadata_search_index(self._all_loaded_file_list)
+        self.list_widget.clear()
+        self._grid_items_by_path = {}
+        self._blank_thumbnail_icon = QIcon()
         self._populate_grid_placeholders()
+        self.update_metadata_result_count()
         self.update_grid_for_width()
         if 0 <= self.current_index < self.list_widget.count():
             self._select_grid_index(self.current_index, scroll=False)
-        self._suppress_thumbnail_toast = True
+        self._suppress_thumbnail_toast = False
         self.start_thumbnail_loader()
+
+    def _clear_detail_prefetch_cache(self):
+        self._detail_prefetch_request_id += 1
+        self._detail_prefetch_cache.clear()
+        self._detail_prefetch_inflight.clear()
+
+    def _invalidate_detail_prefetch_for_path(self, path: str | None):
+        if not path:
+            return
+        norm = os.path.normcase(os.path.normpath(path))
+        stale_keys = [k for k in self._detail_prefetch_cache if k[0] == norm]
+        for k in stale_keys:
+            self._detail_prefetch_cache.pop(k, None)
+        self._detail_prefetch_inflight = {k for k in self._detail_prefetch_inflight if k[0] != norm}
+
+    def _detail_prefetch_key(self, path: str, signature=None):
+        if not path:
+            return None
+        sig = signature if signature is not None else self._get_file_signature(path)
+        if not sig:
+            return None
+        return (os.path.normcase(os.path.normpath(path)), sig[0], sig[1])
+
+    def _get_prefetched_detail_image(self, path: str):
+        key = self._detail_prefetch_key(path)
+        if not key:
+            return None
+        entry = self._detail_prefetch_cache.get(key)
+        if entry is None:
+            return None
+        self._detail_prefetch_cache.move_to_end(key)
+        return entry
+
+    def _put_prefetched_detail_image(self, path: str, signature, qimg: QImage, w: int, h: int):
+        if qimg is None or qimg.isNull():
+            return
+        key = self._detail_prefetch_key(path, signature)
+        if not key:
+            return
+        self._detail_prefetch_cache[key] = (qimg, w, h)
+        self._detail_prefetch_cache.move_to_end(key)
+        while len(self._detail_prefetch_cache) > self._detail_prefetch_max_items:
+            self._detail_prefetch_cache.popitem(last=False)
+
+    def _on_detail_prefetch_ready(self, request_id: int, path: str, signature, qimg: QImage, w: int, h: int):
+        key = self._detail_prefetch_key(path, signature)
+        if key:
+            self._detail_prefetch_inflight.discard(key)
+        if request_id != self._detail_prefetch_request_id:
+            return
+        self._put_prefetched_detail_image(path, signature, qimg, w, h)
+
+    def _schedule_detail_prefetch(self):
+        if self.stacked_widget.currentIndex() != 1 or not self.current_file_list or self.current_index < 0:
+            return
+        self._detail_prefetch_request_id += 1
+        req_id = self._detail_prefetch_request_id
+        total = len(self.current_file_list)
+        candidate_indices = []
+        for offset in (1, -1, 2):
+            idx = self.current_index + offset
+            if 0 <= idx < total:
+                candidate_indices.append(idx)
+        for idx in candidate_indices:
+            neighbor_path = self.current_file_list[idx]
+            sig = self._get_file_signature(neighbor_path)
+            key = self._detail_prefetch_key(neighbor_path, sig)
+            if not key or key in self._detail_prefetch_cache or key in self._detail_prefetch_inflight:
+                continue
+            self._detail_prefetch_inflight.add(key)
+            task = _DetailPrefetchTask(
+                req_id,
+                neighbor_path,
+                sig,
+                lambda rid: rid != self._detail_prefetch_request_id,
+            )
+            task.signals.ready.connect(self._on_detail_prefetch_ready)
+            self._detail_prefetch_pool.start(task)
 
     # ---------- Open files / folders ----------
     def open_files_dialog(self):
@@ -2988,7 +3510,7 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             self,
             "Select Images",
             "",
-            "Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"
+            IMAGE_FILE_DIALOG_FILTER
         )
         if not files:
             return
@@ -3426,6 +3948,8 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
     # ---------- Load image list ----------
     def load_images_list(self, file_paths):
         self.stop_slideshow(sync_fullscreen_detail=False)
+        self._grid_thumbnails_deferred = False
+        self._clear_detail_prefetch_cache()
         normalized = [os.path.normpath(p) for p in file_paths]
         seen = set()
         unique_paths = []
@@ -3610,6 +4134,9 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
     def show_image_detail(self, path, keep_view=False):
         if not path or not os.path.exists(path):
             return
+        norm_next = os.path.normpath(path)
+        if not keep_view or (self._pending_rotation_path and self._pending_rotation_path != norm_next):
+            self.flush_pending_rotation_save(show_feedback=False)
 
         if hasattr(self, 'fab_container'):
             self.fab_container.hide()
@@ -3659,6 +4186,8 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
 
     def display_image_fit(self, path):
         try:
+            if hasattr(self, "_rotation_save_pool"):
+                self._rotation_save_pool.waitForDone(10000)
             view_w = self.image_scroll.viewport().width()
             view_h = self.image_scroll.viewport().height()
             if view_w <= 50:
@@ -3666,11 +4195,30 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
                 return
 
             self.stop_detail_animation()
+            self.detail_rotation = 0
+            self._unrotated_pixmap = None
+
+            prefetched = self._get_prefetched_detail_image(path)
+            if prefetched is not None:
+                qimg, img_w, img_h = prefetched
+                if hasattr(self, "detail_status_bar"):
+                    self.detail_status_bar.set_file_info(path, img_w, img_h)
+                self._unrotated_pixmap = QPixmap.fromImage(qimg)
+                self.original_pixmap = self._unrotated_pixmap
+                if not self.original_pixmap.isNull():
+                    fit_w = max(1, view_w - self.zoom_padding)
+                    fit_h = max(1, view_h - self.zoom_padding)
+                    self.base_scale = min(fit_w / self.original_pixmap.width(), fit_h / self.original_pixmap.height())
+                    self.zoom_factor = 1.0
+                    self.render_current_zoom()
+                    QTimer.singleShot(0, self._schedule_detail_prefetch)
+                    return
+
             img = Image.open(path)
-            img_w, img_h = img.size
-            if hasattr(self, "detail_status_bar"):
-                self.detail_status_bar.set_file_info(path, img_w, img_h)
             if getattr(img, 'is_animated', False) and getattr(img, 'n_frames', 1) > 1:
+                img_w, img_h = img.size
+                if hasattr(self, "detail_status_bar"):
+                    self.detail_status_bar.set_file_info(path, img_w, img_h)
                 fit_w = max(1, view_w - self.zoom_padding)
                 fit_h = max(1, view_h - self.zoom_padding)
                 self.zoom_factor = 1.0
@@ -3681,12 +4229,20 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
                     self.base_scale = 1.0
                 self.sync_detail_status_zoom()
                 if self.start_detail_animation(path, img):
+                    QTimer.singleShot(0, self._schedule_detail_prefetch)
                     return
                 img.close()
                 return
 
             with img:
-                self.original_pixmap = pil2pixmap(img)
+                oriented = ImageOps.exif_transpose(img)
+                img_w, img_h = oriented.size
+                if hasattr(self, "detail_status_bar"):
+                    self.detail_status_bar.set_file_info(path, img_w, img_h)
+                qimg = pil2qimage(oriented)
+                self._put_prefetched_detail_image(path, self._get_file_signature(path), qimg, img_w, img_h)
+                self._unrotated_pixmap = QPixmap.fromImage(qimg)
+                self.original_pixmap = self._unrotated_pixmap
 
             if self.original_pixmap.isNull():
                 return
@@ -3696,11 +4252,13 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
             self.base_scale = min(fit_w / self.original_pixmap.width(), fit_h / self.original_pixmap.height())
             self.zoom_factor = 1.0
             self.render_current_zoom()
+            QTimer.singleShot(0, self._schedule_detail_prefetch)
         except:
             pass
 
     # ---------- Return to grid ----------
     def show_grid(self):
+        self.flush_pending_rotation_save(show_feedback=False)
         restore_path = os.path.normpath(self.current_image_path) if self.current_image_path else None
         if restore_path and restore_path in self.current_file_list:
             self._pending_restore_path = restore_path
@@ -3714,6 +4272,9 @@ class MainWindow(ThumbnailCacheMixin, MetadataParserMixin, QMainWindow):
         self.update_metadata_search_visibility()
         QTimer.singleShot(0, self.update_detail_splitter_sizes)
         self.back_action.setEnabled(False)
+
+        if self._grid_thumbnails_deferred and self.current_file_list:
+            self._activate_deferred_grid_loading()
 
         if not self.current_file_list:
             self.set_grid_placeholder_state(True)
